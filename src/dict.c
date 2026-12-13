@@ -375,6 +375,10 @@ int dict_auth(exword_t *device, char *user, char *auth)
 		}
 	}
 	exword_free_list(entries);
+	/* _UserId replaces the internal-volume user.inf. Listing volumes
+	 * above may have left the session at the virtual root or on SD. */
+	if (exword_setpath(device, "\\_INTERNAL_00", 0) != 0x20)
+		return 0;
 	return exword_userid(device, u) == 0x20;
 }
 
