@@ -762,7 +762,6 @@ int exword_get_capacity(exword_t *self, exword_capacity_t *cap)
 int exword_list(exword_t *self, exword_dirent_t **entries, uint16_t *count)
 {
 	int rsp;
-	int i, size;
 	obex_headerdata_t hv;
 	uint8_t hi;
 	uint32_t hv_size;
@@ -775,23 +774,53 @@ int exword_list(exword_t *self, exword_dirent_t **entries, uint16_t *count)
 	obex_object_addheader(self->obex_ctx, obj, OBEX_HDR_NAME, hv, 12, 0);
 	rsp = obex_request(self->obex_ctx, obj);
 	if ((rsp & ~OBEX_FINAL) == OBEX_RSP_SUCCESS) {
+		int found = 0;
 		while (obex_object_getnextheader(self->obex_ctx, obj, &hi, &hv, &hv_size)) {
-			if (hi == OBEX_HDR_BODY) {
-				*count = ntohs(*(uint16_t*)hv.bs);
-				hv.bs += 2;
-				*entries = malloc(sizeof(exword_dirent_t) * (*count + 1));
-				memset(*entries, 0, sizeof(exword_dirent_t) * (*count + 1));
-				for (i = 0; i < *count; i++) {
-					size = ntohs(*(uint16_t*)hv.bs);
-					(*entries)[i].size = size;
-					(*entries)[i].flags = hv.bs[2];
-					(*entries)[i].name = malloc(size - 3);
-					memcpy((*entries)[i].name, hv.bs + 3, size - 3);
-					hv.bs += size;
+			if (hi != OBEX_HDR_BODY)
+				continue;
+			found = 1;
+			const uint8_t *p = (const uint8_t *)hv.bs;
+			uint32_t remaining = hv_size;
+			if (remaining < 2) { rsp = -1; break; }
+			uint16_t advertised = ((uint16_t)p[0] << 8) | p[1];
+			p += 2;
+			remaining -= 2;
+			/* Some stock ROMs count an extra, omitted entry. Bound
+			 * all reads by the actual body length, not that count.
+			 * An incomplete record is an error, not a short list. */
+			uint32_t max_entries = remaining / 4;
+			if (max_entries > UINT16_MAX) max_entries = UINT16_MAX;
+			*entries = calloc(max_entries + 1, sizeof(**entries));
+			if (!*entries) { rsp = -1; break; }
+			while (remaining) {
+				if (remaining < 4 || *count >= max_entries ||
+				    *count >= advertised) { rsp = -1; break; }
+				uint16_t size = ((uint16_t)p[0] << 8) | p[1];
+				if (size < 4 || size > remaining ||
+				    ((p[2] & LIST_F_UNICODE) && ((size - 3) & 1))) {
+					rsp = -1; break;
 				}
-				break;
+				exword_dirent_t *entry = &(*entries)[*count];
+				entry->size = size;
+				entry->flags = p[2];
+				entry->name = calloc((size_t)size - 3 + 2, 1);
+				if (!entry->name) { rsp = -1; break; }
+				memcpy(entry->name, p + 3, size - 3);
+				(*count)++;
+				p += size;
+				remaining -= size;
 			}
+			if (rsp != -1 && *count != advertised)
+				fprintf(stderr, "Warning: directory count %u, received %u complete entries.\n",
+				        (unsigned)advertised, (unsigned)*count);
+			break;
 		}
+		if (!found) rsp = -1;
+	}
+	if (rsp == -1) {
+		exword_free_list(*entries);
+		*entries = NULL;
+		*count = 0;
 	}
 	obex_object_delete(self->obex_ctx, obj);
 	return rsp;
@@ -805,6 +834,7 @@ int exword_list(exword_t *self, exword_dirent_t **entries, uint16_t *count)
 void exword_free_list(exword_dirent_t *entries)
 {
 	int i;
+	if (!entries) return;
 	for (i = 0; entries[i].name != NULL; i++) {
 		free(entries[i].name);
 	}

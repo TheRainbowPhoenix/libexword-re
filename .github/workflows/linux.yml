@@ -25,6 +25,7 @@ jobs:
         run: |
           python3 tests/query_cli_smoke.py build/exword
           python3 tests/bridge_fd_test.py build/exword
+          python3 tests/list_reply_test.py build/exword
       - name: Package Linux x86-64 distribution
         run: |
           mkdir -p dist
