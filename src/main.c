@@ -365,14 +365,18 @@ void disconnect(struct state *s)
 	if (!s->connected)
 		return;
 	printf("disconnecting...");
-	exword_disconnect(s->device);
+	int rsp = exword_disconnect(s->device);
+	s->last_response = rsp;
 	exword_close(s->device);
 	free(s->cwd);
 	s->cwd = NULL;
 	s->device = NULL;
 	s->connected = 0;
 	s->authenticated = 0;
-	printf("done\n");
+	if (rsp == 0x20)
+		printf("done\n");
+	else
+		printf("failed: %s (%d)\n", exword_response_to_string(rsp), rsp);
 }
 
 void model(struct state *s)
