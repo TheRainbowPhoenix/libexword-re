@@ -22,7 +22,9 @@ jobs:
           cmake -S src -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 2
       - name: CLI smoke tests
-        run: python3 tests/query_cli_smoke.py build/exword
+        run: |
+          python3 tests/query_cli_smoke.py build/exword
+          python3 tests/bridge_fd_test.py build/exword
       - name: Package Linux x86-64 distribution
         run: |
           mkdir -p dist
