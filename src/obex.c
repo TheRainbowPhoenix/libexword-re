@@ -26,6 +26,14 @@
 #include "obex.h"
 #include <stdarg.h>
 #include <time.h>
+#ifdef EXWORD_BRIDGE_FD
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <errno.h>
+#include <limits.h>
+#include "bridge_fd.h"
+#endif
 
 int obex_verbose = 0;
 int obex_keep_alt = 0;
@@ -84,6 +92,11 @@ static int usb_bulk(obex_t *self, unsigned char endpoint, unsigned char *data,
 		   direction, endpoint, length, timeout);
 	if (obex_verbose && !(endpoint & LIBUSB_ENDPOINT_IN))
 		usb_hex(data, length); /* Attempted TX, even when USB rejects the write. */
+#ifdef EXWORD_BRIDGE_FD
+	if (self->bridge_fd >= 0)
+		result = bridge_bulk(self->bridge_fd, endpoint, data, length, actual);
+	else
+#endif
 	result = libusb_bulk_transfer(self->usb_dev, endpoint, data, length, actual, timeout);
 	obex_trace("bulk %s ep=0x%02x status=%d (%s) actual=%d END\n",
 		   direction, endpoint, result, libusb_error_name(result), *actual);
@@ -644,6 +657,17 @@ obex_t * obex_init(uint16_t vid, uint16_t pid)
 		return NULL;
 	memset(self, 0, sizeof(obex_t));
 
+#ifdef EXWORD_BRIDGE_FD
+	self->bridge_fd = -1;
+	if (getenv("EXWORD_USB_BRIDGE_FD")) {
+		self->bridge_fd = bridge_open();
+		if (self->bridge_fd < 0) goto out_err;
+		self->read_endpoint_address = 0x82;
+		self->write_endpoint_address = 0x01;
+		obex_trace("using enumerated ExQlem USB bridge fd\n");
+		goto buffers;
+	}
+#endif
 	if (libusb_init(&self->usb_ctx) < 0)
 		goto out_err;
 
@@ -658,6 +682,9 @@ obex_t * obex_init(uint16_t vid, uint16_t pid)
 	if (obex_casio_init && obex_casio_driver_init(self) < 0)
 		goto out_err;
 
+#ifdef EXWORD_BRIDGE_FD
+buffers:
+#endif
 	self->seq_num = 0;
 	self->debug = 0;
 	self->version = OBEX_VERSION;
@@ -677,6 +704,9 @@ obex_t * obex_init(uint16_t vid, uint16_t pid)
 	return self;
 
 out_err:
+#ifdef EXWORD_BRIDGE_FD
+	if (self->bridge_fd >= 0) close(self->bridge_fd);
+#endif
 	if (self->tx_msg != NULL)
 		buf_free(self->tx_msg);
 	if (self->rx_msg != NULL)
@@ -700,9 +730,15 @@ void obex_cleanup(obex_t *self)
 		if (self->rx_msg)
 			buf_free(self->rx_msg);
 
-		libusb_release_interface(self->usb_dev, self->intf_num);
-		libusb_close(self->usb_dev);
-		libusb_exit(self->usb_ctx);
+#ifdef EXWORD_BRIDGE_FD
+		if (self->bridge_fd >= 0) close(self->bridge_fd);
+		else
+#endif
+		{
+			libusb_release_interface(self->usb_dev, self->intf_num);
+			libusb_close(self->usb_dev);
+			libusb_exit(self->usb_ctx);
+		}
 		free(self);
 	}
 }

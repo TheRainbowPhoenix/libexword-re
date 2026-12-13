@@ -349,6 +349,13 @@ exword_t * exword_open2(uint16_t options)
 	if (self == NULL)
 		return NULL;
 	memset(self, 0, sizeof(exword_t));
+#ifdef EXWORD_BRIDGE_FD
+	if (getenv("EXWORD_USB_BRIDGE_FD")) {
+		self->vid = 0x07cf;
+		self->pid = 0x6101;
+		goto transport;
+	}
+#endif
 	ret = libusb_init(NULL);
 	obex_trace("discovery libusb_init status=%d (%s)\n", (int)ret, libusb_error_name((int)ret));
 	if (ret < 0)
@@ -388,6 +395,9 @@ exword_t * exword_open2(uint16_t options)
 	if (i >= ret)
 		goto error;
 
+#ifdef EXWORD_BRIDGE_FD
+transport:
+#endif
 	self->obex_ctx = obex_init(self->vid, self->pid);
 	if (self->obex_ctx == NULL)
 		goto error;

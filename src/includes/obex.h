@@ -165,6 +165,9 @@ typedef union {
 } obex_headerdata_t;
 
 typedef struct _obex {
+	#ifdef EXWORD_BRIDGE_FD
+	int bridge_fd;
+#endif
 	struct libusb_context *usb_ctx;
 	struct libusb_device_handle *usb_dev;
 	uint8_t intf_num;
