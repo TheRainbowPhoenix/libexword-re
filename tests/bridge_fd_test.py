@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 parent, child = socket.socketpair()
+child.settimeout(1)  # Python sets O_NONBLOCK on timeout sockets
 env = dict(os.environ, EXWORD_USB_BRIDGE_FD=str(child.fileno()))
 proc = subprocess.Popen([sys.argv[1], "--query", "library", "ja", "model"],
                         env=env, pass_fds=(child.fileno(),),
