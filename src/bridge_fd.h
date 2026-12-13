@@ -3,12 +3,14 @@
  * It carries USB packets only; all OBEX and dictionary logic stays in libexword.
  * The parent must validate descriptors, configure the device and enter PC Link.
  */
+#include <fcntl.h>
+
 static int bridge_open(void)
 {
     const char *s = getenv("EXWORD_USB_BRIDGE_FD");
     char *end;
     long n;
-    int fd, type;
+    int fd, type, flags;
     socklen_t len = sizeof(type);
     struct timeval tv = {15, 0};
 
@@ -18,7 +20,9 @@ static int bridge_open(void)
         return -1;
     fd = dup((int)n);
     if (fd < 0) return -1;
-    if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &len) ||
+    flags = fcntl(fd, F_GETFL);
+    if (flags < 0 || fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) < 0 ||
+        getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &len) ||
         type != SOCK_STREAM ||
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) ||
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv))) {
