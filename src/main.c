@@ -411,6 +411,20 @@ void capacity(struct state *s)
 	if (!s->connected)
 		return;
 	rsp = exword_get_capacity(s->device, &cap);
+	/* Some Library firmware only exposes capacity in an unlocked
+	 * transaction. Retry only after genuine authentication, and relock
+	 * regardless of the capacity result. Read-only queries without an
+	 * authenticated Library session retain the original behavior. */
+	if (rsp == 0x43 && s->authenticated && s->mode == OPEN_LIBRARY) {
+		rsp = exword_unlock(s->device);
+		if (rsp == 0x20) {
+			int lock_rsp;
+			rsp = exword_get_capacity(s->device, &cap);
+			lock_rsp = exword_lock(s->device);
+			if (lock_rsp != 0x20)
+				rsp = lock_rsp;
+		}
+	}
 	s->last_response = rsp;
 	if (rsp == 0x20)
 		printf("Capacity: %d / %d\n", cap.total, cap.free);

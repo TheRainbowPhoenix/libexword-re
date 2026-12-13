@@ -485,12 +485,13 @@ int dict_install(exword_t *device, char *root, char *id)
 	admini_t info;
 	exword_cryptkey_t ck;
 	exword_capacity_t cap;
-	int rsp;
-	char *name;
+	int rsp, lock_rsp;
+	char *name = NULL;
 	char path[30];
 	char *filename;
 	struct stat buf;
 	int size;
+	int ok = 0;
 	memset(&ck, 0, sizeof(exword_cryptkey_t));
 	memcpy(ck.blk1, key1, 2);
 	memcpy(ck.blk1 + 10, key1 + 10, 2);
@@ -502,47 +503,78 @@ int dict_install(exword_t *device, char *root, char *id)
 	}
 	dhandle = opendir(id);
 	if (dhandle == NULL) {
-		printf("Can find dictionary directory %s.\n", id);
+		printf("Cannot find dictionary directory %s.\n", id);
 		return 0;
 	}
 	size = _get_size(id);
-	rsp = exword_get_capacity(device, &cap);
-	if (rsp != 0x20 || size >= cap.free || size < 0) {
-		printf("Insufficent space on device.\n");
-		closedir(dhandle);
-		return 0;
-	}
 	name = _get_name(id);
-	if (name == NULL) {
-		printf("%s: missing diction.htm\n", id);
-		return 0;
+	if (!name || size < 0) {
+		printf("%s: missing or unreadable dictionary contents\n", id);
+		goto done;
 	}
+
+	/* The XD-A8500 Library command table rejects _Cap while locked,
+	 * even after a successful AuthChallenge and UserId. Enter the
+	 * normal installation transaction before checking capacity. */
 	rsp = exword_unlock(device);
-	rsp |= exword_cname(device, name, id);
-	rsp |= exword_cryptkey(device, &ck);
-	free(name);
-	if (rsp == 0x20) {
-		strcpy(path, root);
-		strcat(path, id);
-		strcat(path, "\\_CONTENT");
-		exword_setpath(device, path, 1);
-		while ((entry = readdir(dhandle)) != NULL) {
-			filename = mkpath(id, entry->d_name);
-			if (stat(filename, &buf) == 0 && S_ISREG(buf.st_mode)) {
-				printf("Transferring %s...", entry->d_name);
-				if (_upload_file(device, id, entry->d_name))
-					printf("Done\n");
-				else
-					printf("Failed\n");
+	if (rsp != 0x20) {
+		printf("Unlock failed: %s (%d).\n", exword_response_to_string(rsp), rsp);
+		goto done;
+	}
+	rsp = exword_get_capacity(device, &cap);
+	if (rsp != 0x20) {
+		printf("Capacity query failed: %s (%d).\n", exword_response_to_string(rsp), rsp);
+		goto relock;
+	}
+	if ((uint32_t)size > cap.free) {
+		printf("Insufficient space on device.\n");
+		goto relock;
+	}
+	rsp = exword_cname(device, name, id);
+	if (rsp == 0x20)
+		rsp = exword_cryptkey(device, &ck);
+	if (rsp != 0x20) {
+		printf("Dictionary registration failed: %s (%d).\n", exword_response_to_string(rsp), rsp);
+		goto relock;
+	}
+	snprintf(path, sizeof(path), "%s%s\\_CONTENT", root, id);
+	rsp = exword_setpath(device, path, 1);
+	if (rsp != 0x20) {
+		printf("Cannot create content directory: %s (%d).\n", exword_response_to_string(rsp), rsp);
+		goto relock;
+	}
+	while ((entry = readdir(dhandle)) != NULL) {
+		filename = mkpath(id, entry->d_name);
+		if (stat(filename, &buf) == 0 && S_ISREG(buf.st_mode)) {
+			printf("Transferring %s...", entry->d_name);
+			int uploaded = _upload_file(device, id, entry->d_name);
+			free(filename);
+			if (!uploaded) {
+				printf("Failed\n");
+				goto relock;
 			}
+			printf("Done\n");
+		} else {
 			free(filename);
 		}
-		closedir(dhandle);
-		strcpy(path, root);
-		strcat(path, id);
-		strcat(path, "\\_USER");
-		exword_setpath(device, path, 1);
 	}
-	rsp |= exword_lock(device);
-	return (rsp == 0x20);
+	snprintf(path, sizeof(path), "%s%s\\_USER", root, id);
+	rsp = exword_setpath(device, path, 1);
+	if (rsp != 0x20) {
+		printf("Cannot create user directory: %s (%d).\n", exword_response_to_string(rsp), rsp);
+		goto relock;
+	}
+	ok = 1;
+
+relock:
+	/* Close the genuine device transaction even on an earlier failure. */
+	lock_rsp = exword_lock(device);
+	if (lock_rsp != 0x20) {
+		printf("Lock failed: %s (%d).\n", exword_response_to_string(lock_rsp), lock_rsp);
+		ok = 0;
+	}
+done:
+	free(name);
+	closedir(dhandle);
+	return ok;
 }
