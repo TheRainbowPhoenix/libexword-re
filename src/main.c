@@ -74,6 +74,7 @@ void send(struct state *s);
 void get(struct state *s);
 void setpath(struct state *s);
 void dict(struct state *s);
+void cdauth(struct state *s);
 void dump(struct state *s);
 
 struct command commands[] = {
@@ -111,6 +112,10 @@ struct command commands[] = {
 	"Changes to the the specified path.\n\n"
 	"<path> is in the form of <sd|mem://<path>\n"
 	"Example: mem:/// - sets path to root of internal memory\n"},
+{"cdauth", cdauth, "cdauth <hex80>\t\t- content-mode auth bootstrap\n",
+	"Sends GET _AuthInfo with a raw 40-byte blob (from dcc_sound.py)\n"
+	"while connected in cd mode. Creates cdauth.inf on the device\n"
+	"and authenticates the session for SOUND uploads.\n"},
 {"dict", dict, "dict <sub-function>\t- add-on dictionary commands\n",
 	"This command allows manipulation of add-on dictionaries. It uses\n"
 	"the storage medium of your current path as the storage device to\n"
@@ -531,6 +536,53 @@ int dict_remove(exword_t *device, char *root, char *id);
 int dict_decrypt(exword_t *device, char *root, char *id);
 int dict_install(exword_t *device, char *root, char *id);
 int dict_auth(exword_t *device, char *user, char *auth);
+
+/* cdauth <hex80> - content-mode bootstrap: GET _AuthInfo with a raw 40-byte
+ * OBEX_HDR_AUTHINFO body (as produced by dcc_sound.py). The device writes
+ * cdauth.inf from the blob, returns the 20-byte token and marks the session
+ * authenticated. Requires `connect cd`. */
+void cdauth(struct state *s)
+{
+	/* local copies - main.c deliberately avoids including obex.h */
+	enum { OBEX_RSP_SUCCESS_ = 0x20 };
+	enum { OBEX_FINAL_ = 0x80 };
+	int rsp, i;
+	char *hex;
+	unsigned char blob[40];
+	exword_authinfo_t info;
+	if (!s->connected)
+		return;
+	if (s->mode != OPEN_CD) {
+		printf("Only available in cd mode.\n");
+		return;
+	}
+	hex = peek_arg(&(s->cmd_list));
+	if (hex == NULL || strlen(hex) != 80) {
+		printf("Usage: cdauth <80 hex chars (40-byte _AuthInfo blob)>\n");
+		return;
+	}
+	for (i = 0; i < 40; i++) {
+		unsigned int v;
+		if (sscanf(hex + i * 2, "%2x", &v) != 1) {
+			printf("Bad hex at offset %d\n", i * 2);
+			return;
+		}
+		blob[i] = (unsigned char)v;
+	}
+	dequeue_arg(&(s->cmd_list));
+	memset(&info, 0, sizeof(info));
+	memcpy(info.blk1, blob, 16);
+	memcpy(info.blk2, blob + 16, 24);
+	rsp = exword_authinfo(s->device, &info);
+	s->last_response = rsp;
+	if ((rsp & ~OBEX_FINAL_) == OBEX_RSP_SUCCESS_) {
+		printf("cdauth ok, token: ");
+		for (i = 0; i < 20; i++)
+			printf("%02x", (unsigned char)info.challenge[i]);
+		printf("\n");
+	}
+	printf("%s\n", exword_response_to_string(rsp));
+}
 
 void dict(struct state *s)
 {

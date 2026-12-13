@@ -1,0 +1,39 @@
+name: Linux build
+
+on:
+  push:
+    branches: [master, main, 'codex/**', cd-content-mode]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake gcc libusb-1.0-0-dev libreadline-dev zip
+      - name: Build
+        run: |
+          cmake -S src -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+      - name: CLI smoke tests
+        run: python3 tests/query_cli_smoke.py build/exword
+      - name: Package Linux x86-64 distribution
+        run: |
+          mkdir -p dist
+          cp build/exword dist/
+          cp LICENSE.md README.md dist/
+          cp docs/dictionaries.md docs/pc-link-queries.md docs/raw-backup.md dist/
+          file dist/exword
+          ldd dist/exword
+          tar -czf libexword-re-linux-x64.tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libexword-re-linux-x64
+          path: libexword-re-linux-x64.tar.gz
+          if-no-files-found: error

@@ -57,26 +57,10 @@ char *admini_list[] = {
 
 void _crypt(char *data, int size, char *key)
 {
-	int blks, leftover;
-	int i;
-	char *ptr;
-	blks = size >> 4;
-	leftover = size % 16;
-	ptr = data;
-	for (i = 0; i < blks; i++) {
-		*((long *)ptr) = *((long *)ptr) ^ ((long *)key)[0];
-		ptr += 4;
-		*((long *)ptr) = *((long *)ptr) ^ ((long *)key)[1];
-		ptr += 4;
-		*((long *)ptr) = *((long *)ptr) ^ ((long *)key)[2];
-		ptr += 4;
-		*((long *)ptr) = *((long *)ptr) ^ ((long *)key)[3];
-		ptr += 4;
-	}
-	for (i = 0; i < leftover; i++) {
-		*ptr = *ptr ^ key[i];
-		ptr++;
-	}
+    /* The on-wire key is exactly 16 bytes, including on LP64 Linux.
+     * Byte-wise XOR avoids unaligned access and sizeof(long) assumptions. */
+    for (int i = 0; i < size; i++)
+        data[i] ^= key[i & 15];
 }
 
 int _read_admini(exword_t *device, char **buffer, int *length)
