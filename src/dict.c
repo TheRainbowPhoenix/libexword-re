@@ -335,7 +335,7 @@ int dict_decrypt(exword_t *device, char *root, char *id)
 	return 1;
 }
 
-int dict_auth(exword_t *device, char *user, char *auth)
+static int dict_auth_impl(exword_t *device, char *user, char *auth, int internal_only)
 {
 	int rsp, i;
 	uint16_t count;
@@ -359,6 +359,10 @@ int dict_auth(exword_t *device, char *user, char *auth)
 	rsp = exword_authchallenge(device, c);
 	if (rsp != 0x20)
 		return 0;
+	/* An internal-only session still performs the full challenge and user
+	 * ID exchange; an unrelated SD card's credentials are not required. */
+	if (internal_only)
+		return exword_userid(device, u) == 0x20;
 	if (exword_setpath(device, "", 0) != 0x20) return 0;
 	entries = NULL;
 	if (exword_list(device, &entries, &count) != 0x20) return 0;
@@ -380,6 +384,16 @@ int dict_auth(exword_t *device, char *user, char *auth)
 	if (exword_setpath(device, "\\_INTERNAL_00", 0) != 0x20)
 		return 0;
 	return exword_userid(device, u) == 0x20;
+}
+
+int dict_auth(exword_t *device, char *user, char *auth)
+{
+	return dict_auth_impl(device, user, auth, 0);
+}
+
+int dict_auth_internal(exword_t *device, char *user, char *auth)
+{
+	return dict_auth_impl(device, user, auth, 1);
 }
 
 int dict_reset(exword_t *device, char *user)

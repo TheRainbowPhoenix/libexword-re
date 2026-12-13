@@ -124,6 +124,7 @@ struct command commands[] = {
 	"Sub functions:\n"
 	"reset <user>\t  - resets authentication info\n"
 	"auth <user> <key> - authenticate to dictionary\n"
+	"auth-internal <user> <key> - authenticate to internal storage only\n"
 	"list\t\t  - list installed add-on dictionaries\n"
 	"decrypt <id>\t  - decrypts specified add-on dictionary\n"
 	"remove  <id>\t  - removes specified add-on dictionary\n"
@@ -540,6 +541,7 @@ int dict_remove(exword_t *device, char *root, char *id);
 int dict_decrypt(exword_t *device, char *root, char *id);
 int dict_install(exword_t *device, char *root, char *id);
 int dict_auth(exword_t *device, char *user, char *auth);
+int dict_auth_internal(exword_t *device, char *user, char *auth);
 
 /* cdauth <hex80> - content-mode bootstrap: GET _AuthInfo with a raw 40-byte
  * OBEX_HDR_AUTHINFO body (as produced by dcc_sound.py). The device writes
@@ -623,7 +625,15 @@ void dict(struct state *s)
 				else
 					s->authenticated = 0;
 			}
-		} else if (strcmp(subfunc, "auth") == 0) {
+		} else if (strcmp(subfunc, "auth") == 0 || strcmp(subfunc, "auth-internal") == 0) {
+			int internal_only = strcmp(subfunc, "auth-internal") == 0;
+			int (*authenticate)(exword_t *, char *, char *) = internal_only ? dict_auth_internal : dict_auth;
+			if (internal_only && !memcmp(s->cwd, "\\_SD_00", 7)) {
+				printf("Select internal storage (setpath mem:///) first.\n");
+				s->authenticated = 0;
+				free(subfunc);
+				return;
+			}
 			if (peek_arg(&(s->cmd_list)) == NULL) {
 				printf("No username specified.\n");
 			} else {
@@ -631,7 +641,7 @@ void dict(struct state *s)
 				strcpy(user, peek_arg(&(s->cmd_list)));
 				dequeue_arg(&(s->cmd_list));
 				if (peek_arg(&(s->cmd_list)) == NULL) {
-					if (dict_auth(s->device, user, NULL)) {
+					if (authenticate(s->device, user, NULL)) {
 						s->authenticated = 1;
 						printf("Authentication sucessful.\n");
 					} else {
@@ -658,7 +668,7 @@ void dict(struct state *s)
 								val |= (authkey[i + 1] - 48);
 							authkey[i / 2] = val;
 						}
-						if (dict_auth(s->device, user, authkey)) {
+						if (authenticate(s->device, user, authkey)) {
 							s->authenticated = 1;
 							printf("Authentication sucessful.\n");
 						} else {
