@@ -1,0 +1,203 @@
+================================================================
+  exword.exe — full command reference
+================================================================
+
+exword.exe is an interactive REPL.  Run it with no arguments to
+drop into the prompt; type `help` at the prompt for a one-line
+summary of each command; type `exit` (or Ctrl-C) to quit.
+
+Most commands have an optional `[mode]` and `[region]` argument on
+the `connect` line; everything else takes no mode flag.
+
+----------------------------------------------------------------
+  connect [mode] [region]
+----------------------------------------------------------------
+
+Open the USB device and bring up the OBEX session.  Must be issued
+before any of the commands below.
+
+  mode    library (default) | text | cd
+          library  — install/remove/decrypt add-on dictionaries
+          text     — upload/delete text files
+          cd       — upload CD audio tracks
+
+  region  ja (default) | kr | cn | de | es | fr | ru
+          Two-letter country code for the dictionary's locale.
+
+Example:
+    exword> connect library ja
+
+----------------------------------------------------------------
+  disconnect
+----------------------------------------------------------------
+
+Closes the OBEX session.  Called automatically by `exit` so you
+rarely need to invoke this explicitly.
+
+----------------------------------------------------------------
+  model
+----------------------------------------------------------------
+
+Prints the model info returned by the device, in the form:
+    Model: <model> <sub_model> <ext_model>  Caps: <capability_mask>
+
+Useful for confirming that the device is talking back.
+
+----------------------------------------------------------------
+  capacity
+----------------------------------------------------------------
+
+Prints total and free space on the currently selected storage
+device.  Requires authentication in library mode.
+
+Example:
+    exword> capacity
+    Total: 33554432  Free: 28311552
+
+----------------------------------------------------------------
+  format
+----------------------------------------------------------------
+
+Formats the currently inserted SD card.  Destructive — wipes
+everything.  Requires authentication.
+
+----------------------------------------------------------------
+  list
+----------------------------------------------------------------
+
+Lists files and sub-directories at the current device path.  No
+authentication required.
+
+Example:
+    exword> setpath mem://
+    exword> list
+    diction.htm
+    data/
+    icon.bmp
+
+----------------------------------------------------------------
+  delete <filename>
+----------------------------------------------------------------
+
+Deletes a file from the current device path.  `filename` is
+case-sensitive and refers to a name in the current path, NOT a
+full path.
+
+In text mode on DataPlus 5+ devices, the filename is sent as
+UTF-16; on older devices it's Shift-JIS.  exword handles this
+automatically based on the connect mode.
+
+----------------------------------------------------------------
+  send <local-path>
+----------------------------------------------------------------
+
+Uploads a file from the PC to the current device path.  The local
+path is resolved relative to the PC's current working directory at
+the time `send` is called.  The file lands on the device with the
+`basename` of the local path.
+
+Example:
+    exword> setpath mem://
+    exword> send C:\dictionaries\my-vocab.txt
+    uploading...OK
+
+----------------------------------------------------------------
+  get <local-path>
+----------------------------------------------------------------
+
+Downloads a file from the current device path to the local
+filesystem.  `local-path` is the destination on the PC; the
+basename of the path tells exword which file to fetch from the
+device's current path.
+
+Example:
+    exword> setpath mem://
+    exword> get C:\backups\diction.htm
+    downloading...OK
+
+----------------------------------------------------------------
+  setpath <device-path>
+----------------------------------------------------------------
+
+Changes the device's current directory.  Must always be a full
+path, NOT a relative one.  Use `mem://` for internal memory or
+`sd://` for the SD card.
+
+Note: the root of either storage is `mem://` (or `sd://`), but
+on some firmware revisions you must give a sub-directory —
+`mem://` alone is accepted, `mem://` followed by a sub-directory
+like `mem://data/` is always safer.
+
+Use `set mkdir on` if you want setpath to create directories
+that don't yet exist (only useful in text mode, when uploading).
+
+----------------------------------------------------------------
+  set <option> [value]
+----------------------------------------------------------------
+
+View or change runtime options.
+
+  debug <level>     Verbosity 0 (silent) to 5 (trace)
+  mkdir  <on|off>   Whether setpath creates non-existent dirs
+
+If `value` is omitted, the current value is printed.
+
+----------------------------------------------------------------
+  dict <sub-command>
+----------------------------------------------------------------
+
+Manages add-on dictionaries.  Only works in library mode and
+requires authentication.
+
+  dict reset <username>
+        Resets authinfo.inf on the device and prints a new
+        20-byte authkey.  ALL currently-installed add-ons are
+        lost.  Must be performed once before any other dict
+        sub-command.  The authkey is also written to
+        %APPDATA%\exword\users.dat so you don't have to retype
+        it next time.
+
+  dict auth <username> [key]
+        Authenticates against the device.  If `key` is omitted,
+        exword looks up the username in users.dat.
+
+  dict list
+        Lists installed add-on dictionaries by 5-character ID.
+
+  dict install <ID>
+        Installs the add-on whose 5-character folder ID is <ID>.
+        The folder must exist on the PC at:
+            %APPDATA%\exword\ja\<ID>\
+        and contain the dictionary files (diction.htm, data/, etc.).
+
+  dict remove <ID>
+        Removes the named add-on from the device.
+
+  dict decrypt <ID>
+        Downloads the add-on to the PC and decrypts the encrypted
+        .htm/.bmp/.txt files in place.  Useful for backing up
+        dictionaries you've already paid for.
+
+----------------------------------------------------------------
+  exit
+----------------------------------------------------------------
+
+Disconnects and quits.  Same as `disconnect` followed by closing
+the REPL.
+
+================================================================
+  PC-side paths
+================================================================
+
+exword.exe looks in these places for its files:
+
+    %APPDATA%\exword\users.dat         authkey store
+    %APPDATA%\exword\.exword_history   REPL history
+    %APPDATA%\exword\ja\<ID>\          add-on content folders
+
+`%APPDATA%` is typically:
+    C:\Users\<you>\AppData\Roaming
+
+If you ran a previous Linux/WSL build, copy your existing
+~/.local/share/exword folder to %APPDATA%\exword and it'll just
+work.
